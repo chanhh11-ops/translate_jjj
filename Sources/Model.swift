@@ -5,8 +5,8 @@ import Vision
 import Network
 import Translation
 
-enum Lang: CaseIterable {
-    case zh, en, ja, ko, vi, th
+enum Lang: String, CaseIterable {
+    case zh, en, ja, ko, vi, th, fr, de, it, tr
 
     private var info: (title: String, speech: String, translate: String, speak: String, hint: String) {
         switch self {
@@ -16,6 +16,10 @@ enum Lang: CaseIterable {
         case .ko: ("한국어（韓文）", "ko-KR", "ko", "말하기", "글자를 입력하거나 말하기 버튼을 눌러 번역하세요")
         case .vi: ("Tiếng Việt（越南文）", "vi-VN", "vi", "Nói", "Nhập văn bản hoặc nhấn nút nói để dịch")
         case .th: ("ไทย（泰文）", "th-TH", "th", "พูด", "พิมพ์ข้อความหรือกดปุ่มพูดเพื่อแปล")
+        case .fr: ("Français（法文）", "fr-FR", "fr", "Appuyez pour parler", "Saisissez du texte ou appuyez pour parler")
+        case .de: ("Deutsch（德文）", "de-DE", "de", "Zum Sprechen tippen", "Text eingeben oder zum Sprechen tippen")
+        case .it: ("Italiano（義大利文）", "it-IT", "it", "Tocca per parlare", "Scrivi o tocca per parlare")
+        case .tr: ("Türkçe（土耳其文）", "tr-TR", "tr", "Konuşmak için dokun", "Yazın veya konuşmak için dokunun")
         }
     }
     var title: String { info.title }
@@ -25,6 +29,10 @@ enum Lang: CaseIterable {
     var hint: String { info.hint }
     var photoLabel: String {
         switch self {
+        case .fr: "Photo"
+        case .de: "Foto"
+        case .it: "Foto"
+        case .tr: "Fotoğraf"
         case .zh: "拍照翻譯"
         case .en: "Photo"
         case .ja: "撮影翻訳"
@@ -35,6 +43,10 @@ enum Lang: CaseIterable {
     }
     var clearLabel: String {
         switch self {
+        case .fr: "Effacer"
+        case .de: "Löschen"
+        case .it: "Cancella"
+        case .tr: "Temizle"
         case .zh: "清除"
         case .en: "Clear"
         case .ja: "消去"
@@ -63,6 +75,21 @@ final class Model: ObservableObject {
     @Published var online = true
     @Published var config: TranslationSession.Configuration?
     var job: Job?
+    @Published var selected: [Lang] = [.zh, .en]
+
+    func check(_ lang: Lang, _ on: Bool) {
+        let next = Lang.allCases.filter { $0 == lang ? on : selected.contains($0) }
+        guard next.count >= 2 else { return }
+        selected = next
+        UserDefaults.standard.set(next.map(\.rawValue), forKey: "selected")
+        applySelection()
+    }
+
+    private func applySelection() {
+        for side in 0...1 where !selected.contains(langs[side]) {
+            select(selected.first { $0 != langs[1 - side] } ?? selected[0], side)
+        }
+    }
 
     private let engine = AVAudioEngine()
     private let synth = AVSpeechSynthesizer()
@@ -79,6 +106,14 @@ final class Model: ObservableObject {
     var activeMode: OutputMode { voiceBlocked ? .text : mode }
 
     init() {
+        // 還原雙方上次選的語言
+        for side in 0...1 {
+            if let saved = UserDefaults.standard.string(forKey: "lang\(side)"),
+               let lang = Lang(rawValue: saved) { langs[side] = lang }
+        }
+        let saved = (UserDefaults.standard.stringArray(forKey: "selected") ?? []).compactMap(Lang.init)
+        if saved.count >= 2 { selected = saved }
+        applySelection()
         monitor.pathUpdateHandler = { @Sendable [weak self] path in
             let ok = path.status == .satisfied
             Task { @MainActor in self?.online = ok }
@@ -89,6 +124,7 @@ final class Model: ObservableObject {
     func select(_ lang: Lang, _ side: Int) {
         stop()
         langs[side] = lang
+        UserDefaults.standard.set(lang.rawValue, forKey: "lang\(side)")
         texts = ["", ""]
         inputs = ["", ""]
     }

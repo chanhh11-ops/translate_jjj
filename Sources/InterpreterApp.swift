@@ -10,6 +10,7 @@ struct ContentView: View {
     @StateObject private var m = Model()
     @FocusState private var typing: Int?
     @State private var camera: Int?
+    @State private var showSetup = true
 
     var body: some View {
         VStack(spacing: 4) {
@@ -29,6 +30,18 @@ struct ContentView: View {
                 Text(m.status).font(.caption2)
             }
             if typing != 1 { panel(0, .teal) }
+            if typing == nil { footer }
+        }
+        .sheet(isPresented: $showSetup) {
+            NavigationStack {
+                List(Lang.allCases, id: \.self) { lang in
+                    Toggle(lang.title, isOn: Binding(get: { m.selected.contains(lang) },
+                                                    set: { m.check(lang, $0) }))
+                }
+                .navigationTitle("選擇語言（至少 2 種）")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("完成") { showSetup = false } }
+            }
         }
         .translationTask(m.config) { session in
             guard let job = m.job else { return }
@@ -48,10 +61,53 @@ struct ContentView: View {
         }
     }
 
+    @State private var bannerUrl = ""
+    @State private var banner: UIImage?
+
+    private func loadBanner() async {
+        for name in ["banner.png", "link.txt"] {
+            let saved = URL.documentsDirectory.appending(path: name)
+            var request = URLRequest(url: URL(string: "https://raw.githubusercontent.com/chanhh11-ops/translate_jjj/main/banner/\(name)")!)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200 {
+                try? data.write(to: saved)
+            }
+        }
+        banner = UIImage(contentsOfFile: URL.documentsDirectory.appending(path: "banner.png").path)
+        let link = (try? String(contentsOf: URL.documentsDirectory.appending(path: "link.txt"), encoding: .utf8)) ?? ""
+        let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 沒寫 https:// 時自動補上
+        if trimmed.isEmpty || trimmed.contains("://") { bannerUrl = trimmed.hasPrefix("http") ? trimmed : "" }
+        else { bannerUrl = "https://" + trimmed }
+    }
+    @Environment(\.openURL) private var openURL
+
+    private var footer: some View {
+        HStack {
+            Text("Jeed translate Ver:\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                .font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                if !bannerUrl.isEmpty, let url = URL(string: bannerUrl) { openURL(url) }
+            } label: {
+                Group {
+                    if let banner { Image(uiImage: banner).resizable() }
+                    else { Color.gray.opacity(0.1) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Button { exit(0) } label: { Image("Exit").resizable().scaledToFit().frame(width: 32, height: 32) }
+        }
+        .task { await loadBanner() }
+        .frame(height: 36)
+        .padding(.horizontal, 8)
+    }
+
     private func panel(_ side: Int, _ color: Color) -> some View {
         VStack {
             Menu(m.langs[side].title + " ▾") {
-                ForEach(Lang.allCases, id: \.self) { lang in
+                ForEach(m.selected, id: \.self) { lang in
                     Button(lang.title) { m.select(lang, side) }
                 }
             }
