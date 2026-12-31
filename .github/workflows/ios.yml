@@ -1,5 +1,8 @@
 name: Build IPA
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ['banner/**']
+  workflow_dispatch:
 jobs:
   build:
     runs-on: macos-26-intel
@@ -11,10 +14,12 @@ jobs:
           -sdk iphoneos -configuration Release
           SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build
       - run: |
+          VER=$(awk -F'"' '/MARKETING_VERSION/{print $2}' project.yml)
+          echo "VER=$VER" >> "$GITHUB_ENV"
           mkdir Payload
           cp -R build/Release-iphoneos/Interpreter.app Payload/
-          zip -qry Interpreter-unsigned.ipa Payload
+          zip -qry "JeedTranslate-v$VER-unsigned.ipa" Payload
       - uses: actions/upload-artifact@v6
         with:
-          name: Interpreter-ipa
-          path: Interpreter-unsigned.ipa
+          name: JeedTranslate-v${{ env.VER }}-ipa
+          path: JeedTranslate-v${{ env.VER }}-unsigned.ipa
